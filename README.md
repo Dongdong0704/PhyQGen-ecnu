@@ -116,44 +116,40 @@ npm.cmd run typecheck
 
 ## 仓库导航
 
-```text
-PhyQGen/
-├─ README.md
-├─ .github/                                # GitHub 协作配置
-│  ├─ ISSUE_TEMPLATE/                       # 任务与缺陷模板
-│  ├─ pull_request_template.md             # PR 模板
-│  └─ workflows/                           # 自动化流程预留
-├─ docs/
-│  ├─ requirements/                        # 需求文档与课标研究
-│  │  ├─ problem_definition.md             # 5W1H 与产品描述
-│  │  ├─ functional+nonfunctional_spec.md   # 功能与非功能规格说明书
-│  │  ├─ user_stories.md                    # 用户故事与验收标准
-│  │  ├─ images/                           # 用例图、活动图与领域模型图
-│  │  └─ Curriculum Standard/              # 课标资料与高阶思维研究
-│  │     ├─ Higher-Order Thinking Skills in High School Physics.md
-│  │     │                                 # 六项能力标签与审核判据
-│  │     ├─ Official Documents/            # 全国、上海、江苏、浙江原始 PDF
-│  │     └─ Interpretations/               # 四份对应的 Markdown 分析报告
-│  ├─ algorithm/                           # 算法研究
-│  │  └─ research.md                       # SWE-agent 文献调研与项目启发
-│  ├─ software/                            # 软件设计与交互原型
-│  │  ├─ prototype/                        # 历史交互原型
-│  │  ├─ architecture.md                   # 系统设计技术方案
-│  │  ├─ code_quality.md                   # 阶段性代码质量检查
-│  │  └─ code_review.md                    # 代码评审记录
-│  ├─ mgmt/                                # 项目管理
-│  │  ├─ communication_mgmt_plan.md         # 沟通管理计划
-│  │  └─ risk_mgmt_plan.md                  # 风险管理计划
-│  └─ retrospection/                       # 复盘总结预留
-├─ code/
-│  ├─ backend/                             # FastAPI、SQLite、LangGraph
-│  │  ├─ agents/                           # 智能体、内容粗筛与记忆
-│  │  ├─ resources/                        # 知识索引与演示题
-│  │  └─ tests/                            # 后端回归测试
-│  └─ frontend/                            # Vue 3、TypeScript、Vite
-└─ tests/
-   ├─ unit/                                # 单元测试预留
-   └─ integration/                         # 集成测试预留
-```
+**待补充**标记目前仅含 `.gitkeep` 的预留目录。
 
-预留空目录通过 `.gitkeep` 保留在 Git 中。
+- `README.md`
+- `.github/`（GitHub 协作配置）
+  - `ISSUE_TEMPLATE/`（任务与缺陷模板）
+  - `pull_request_template.md`（PR 模板）
+  - **`workflows/`（待补充）** 补入 GitHub Actions 工作流
+- `docs/`
+  - `requirements/`（需求文档与课标研究）
+    - `problem_definition.md`（5W1H 与产品描述）
+    - `functional+nonfunctional_spec.md`（功能与非功能规格说明书）
+    - `user_stories.md`（用户故事与验收标准）
+    - `images/`（用例图、活动图与领域模型图）
+    - `Curriculum Standard/`（课标资料与高阶思维研究）
+      - `Higher-Order Thinking Skills in High School Physics.md`（六项能力标签与审核判据）
+      - `Official Documents/`（全国、上海、江苏、浙江原始 PDF）
+      - `Interpretations/`（四份对应的 Markdown 分析报告）
+  - `algorithm/`（算法研究）
+    - `research.md`（SWE-agent 文献调研与项目启发）
+  - `software/`（软件设计与交互原型）
+    - `prototype/`（历史交互原型）
+    - `architecture.md`（系统设计技术方案）
+    - `code_quality.md`（阶段性代码质量检查）
+    - `code_review.md`（代码评审记录）
+  - `mgmt/`（项目管理）
+    - `communication_mgmt_plan.md`（沟通管理计划）
+    - `risk_mgmt_plan.md`（风险管理计划）
+  - **`retrospection/`（待补充）** 补入项目复盘总结
+- `code/`
+  - `backend/`（FastAPI、SQLite、LangGraph）
+    - `agents/`（智能体、内容粗筛与记忆）
+    - `resources/`（知识索引与演示题）
+    - `tests/`（后端回归测试）
+  - `frontend/`（Vue 3、TypeScript、Vite）
+- `tests/`
+  - **`unit/`（待补充）** 补入单元测试
+  - **`integration/`（待补充）** 补入集成测试
