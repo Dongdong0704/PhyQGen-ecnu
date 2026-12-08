@@ -122,7 +122,7 @@ PhyQGen/
 ├─ .github/                                # GitHub 协作配置
 │  ├─ ISSUE_TEMPLATE/                       # 任务与缺陷模板
 │  ├─ pull_request_template.md             # PR 模板
-│  └─ workflows/                           # 自动化流程预留
+│  └─ workflows/                           # 自动化流程【预留】
 ├─ docs/
 │  ├─ requirements/                        # 需求文档与课标研究
 │  │  ├─ problem_definition.md             # 5W1H 与产品描述
@@ -144,7 +144,7 @@ PhyQGen/
 │  ├─ mgmt/                                # 项目管理
 │  │  ├─ communication_mgmt_plan.md         # 沟通管理计划
 │  │  └─ risk_mgmt_plan.md                  # 风险管理计划
-│  └─ retrospection/                       # 复盘总结预留
+│  └─ retrospection/                       # 复盘总结【预留】
 ├─ code/
 │  ├─ backend/                             # FastAPI、SQLite、LangGraph
 │  │  ├─ agents/                           # 智能体、内容粗筛与记忆
@@ -152,8 +152,6 @@ PhyQGen/
 │  │  └─ tests/                            # 后端回归测试
 │  └─ frontend/                            # Vue 3、TypeScript、Vite
 └─ tests/
-   ├─ unit/                                # 单元测试预留
-   └─ integration/                         # 集成测试预留
+   ├─ unit/                                # 单元测试【预留】
+   └─ integration/                         # 集成测试【预留】
 ```
-
-预留空目录通过 `.gitkeep` 保留在 Git 中。
