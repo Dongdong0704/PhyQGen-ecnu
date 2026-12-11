@@ -1,0 +1,15 @@
+[run]
+source =
+    tasks
+    questions
+    agents.workflow
+    agents.planner
+    agents.text_reviewer
+    agents.content_screening
+    agents.memory
+    agents.model_gateway
+
+[report]
+fail_under = 60
+precision = 2
+show_missing = True

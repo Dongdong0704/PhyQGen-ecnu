@@ -60,13 +60,67 @@ PhyQGen 让教师输入年级、知识点、题型、认知目标和目标难度
 
 ## 开发验证
 
-安装依赖后，从仓库根目录运行以下命令。后端测试覆盖优秀习题与讨论、内容粗筛及历史记忆，模型相关用例使用模拟响应。
+后端使用 pytest 运行课程作业用例及原有回归测试。以下命令在仓库根目录执行，使用 Python 3.11。已按「快速启动」创建虚拟环境时可跳过第一行。
 
 ```powershell
-cd code/backend
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+python -m venv code/backend/.venv
+.\code\backend\.venv\Scripts\python.exe -m pip install -r code/backend/requirements-test.txt
+.\code\backend\.venv\Scripts\python.exe -m pytest --cov --cov-report=term-missing --cov-report=html
+```
 
-cd ../frontend
+只运行本次新增的单元测试时，在 pytest 命令后指定 `tests/unit`。只运行 API 端到端测试时，使用 `-m e2e`。这两种运行方式可省略覆盖率参数。
+
+### 单元测试
+
+| 被测逻辑 | 断言 | 测试文件 |
+| --- | --- | --- |
+| 批次状态汇总 | 进度聚合，以及等待、运行、全部成功、部分成功和全部失败时的状态 | [test_generation_tasks.py](tests/unit/test_generation_tasks.py) |
+| 命题草稿解析 | 单选与多选答案规范化，拒绝非法答案、空白或重复选项以及缺少解析的草稿 | [test_planner.py](tests/unit/test_planner.py) |
+| 模型网关 | HTTP 失败映射、不可用响应校验和分段文本拼接 | [test_model_gateway.py](tests/unit/test_model_gateway.py) |
+
+### 等价类与边界值
+
+生成数量 `count` 为必填字段，仅接受 1 至 5 的整数。下边界取 `0, 1, 2`，上边界取 `4, 5, 6`。每次只改变该字段，其余输入均使用同一组有效的出题参数。
+
+| 用例编号 | 等价类 | 代表输入 | 预期结果 |
+| --- | --- | --- | --- |
+| EC-BVA-02～06 | 有效整数 | `1, 2, 3, 4, 5` | 校验通过，数量保持原值 |
+| EC-BVA-01、08 | 低于下限 | `0, -1` | 拒绝，`count` 返回 `greater_than_equal` |
+| EC-BVA-07、09 | 超出上限 | `6, 9` | 拒绝，`count` 返回 `less_than_equal` |
+| EC-BVA-10～13 | 类型非法 | `"3"`、`3.0`、`true`、`null` | 拒绝，`count` 返回 `int_type` |
+| `test_count_is_required` | 必填值缺失 | 省略 `count` | 拒绝，`count` 返回 `missing` |
+
+### 端到端场景
+
+用例从 HTTP API 进入，经过真实 FastAPI 路由、后台任务、LangGraph 命题和审核流程，并写入临时 SQLite。外部模型响应由 HTTP 测试替身提供，可离线运行。导出场景验证后端返回用于生成 TXT 的数据，浏览器下载由前端处理。
+
+| 场景 | 步骤 | 预期结果 |
+| --- | --- | --- |
+| E2E-01 主流程 | 教师注册并保存模型配置 → 生成 1 道题 → 文本审核退回并反馈 → 修订后审核通过 → 草稿入库 → 教师确认 → 编辑并重新确认 → 请求导出 | 两轮审核均执行，反馈传给命题智能体。批次进度为 100%，草稿与批次关联。导出返回已确认的第 2 版及其最新内容 |
+| E2E-01 备选流程 | 草稿入库后直接导出，或编辑第 1 版后直接导出、尝试确认旧版本 | 未确认的当前版本不能导出，旧版本不能确认，接口均返回 HTTP 409 |
+| E2E-02 异常流程 | 教师提交 `count=6` | HTTP 422 提示检查生成数量，批次历史为空，模型调用次数为 0 |
+
+自动化脚本见 [test_generation_e2e.py](tests/integration/test_generation_e2e.py)。测试组织参考 [HealthAssistant 测试用例](https://github.com/bettermorn/AIAgent/blob/main/code/IndustryAgent/HealthAssistant/HealthAssistant-%E6%B5%8B%E8%AF%95%E7%94%A8%E4%BE%8B.md)。
+
+### 覆盖率
+
+Windows、Python 3.11.9 实测 **59 个测试和 16 个子测试通过**。以下为 [覆盖率配置](.coveragerc) 指定的核心后端模块的语句覆盖率，合计 **76.36%（507/664 条语句）**。`pytest --cov` 在合计低于 60% 时返回失败。HTML 报告生成在 `htmlcov/index.html`。
+
+| 核心模块 | 语句覆盖率 |
+| --- | ---: |
+| 批次生成与状态 `tasks.py` | 80.99% |
+| 教师审核与导出 `questions.py` | 72.08% |
+| 命题编排 `agents/workflow.py` | 80.49% |
+| 草稿解析与命题 `agents/planner.py` | 81.08% |
+| 文本审核 `agents/text_reviewer.py` | 88.46% |
+| 内容粗筛 `agents/content_screening.py` | 100.00% |
+| 历史记忆 `agents/memory.py` | 93.75% |
+| 模型请求与响应 `agents/model_gateway.py` | 64.07% |
+
+前端类型检查在已安装前端依赖后运行。
+
+```powershell
+cd code/frontend
 npm.cmd run typecheck
 ```
 
@@ -152,6 +206,6 @@ PhyQGen/
 │  │  └─ tests/                            # 后端回归测试
 │  └─ frontend/                            # Vue 3、TypeScript、Vite
 └─ tests/
-   ├─ unit/                                # 单元测试【预留】
-   └─ integration/                         # 集成测试【预留】
+   ├─ unit/                                # pytest 单元测试
+   └─ integration/                         # API 端到端测试
 ```
