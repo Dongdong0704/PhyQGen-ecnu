@@ -50,6 +50,7 @@
         <el-form-item label="知识点 / 命题要求" prop="knowledge_point">
           <el-input
             v-model="form.knowledge_point"
+            aria-describedby="input-privacy"
             maxlength="300"
             show-word-limit
             placeholder="例如：牛顿第二定律，结合水平面上物体的运动分析"
@@ -67,6 +68,11 @@
             >
           </div>
         </el-form-item>
+        <InputNotice v-if="review.atTopic" :review="review" @mask="maskNumbers" />
+        <p id="input-privacy" class="privacy">
+          <strong>输入与保存</strong>　请勿填写真实个人信息。命题要求和补充约束会发送至您配置的模型服务，用于生成和审核习题。
+          任务记录长期保存在本系统服务器上，不自动过期，删除习题不会清除任务记录。模型服务商的保存期限以其政策为准。
+        </p>
         <div class="form-grid">
           <el-form-item label="年级" prop="grade"
             ><el-select v-model="form.grade" aria-label="年级"
@@ -124,12 +130,14 @@
         <el-form-item label="补充约束（选填）" prop="context"
           ><el-input
             v-model="form.context"
+            aria-describedby="input-privacy"
             type="textarea"
             :rows="3"
             maxlength="1000"
             show-word-limit
             placeholder="可补充教学情境、解题步骤、数据范围或希望考查的思维活动"
         /></el-form-item>
+        <InputNotice v-if="!review.atTopic" :review="review" @mask="maskNumbers" />
         <div class="options-grid">
           <div class="option-card">
             <div>
@@ -164,6 +172,14 @@
             ></el-form-item
           >
         </div>
+        <div class="review-summary" role="status">
+          <strong v-if="review.blocked" class="blocked">
+            {{ review.privateInput ? '请先隐藏或删除号码' : '高风险 · 请按提示改写要求' }}
+          </strong>
+          <strong v-else-if="review.medium" class="caution">中风险 · 仅供教学，需核验情境</strong>
+          <span v-else-if="form.knowledge_point.trim()">低风险 · 一般教学</span>
+          <span>生成结束后，题目仍需您人工确认。</span>
+        </div>
         <div class="form-footer">
           <el-button
             class="generate-button"
@@ -171,10 +187,11 @@
             size="large"
             :icon="MagicStick"
             :loading="submitting"
+            :disabled="review.blocked"
             native-type="submit"
             >开始生成</el-button
           ><el-button size="large" @click="handleReset">重置要求</el-button
-          ><span class="footer-note">生成结束后，题目仍需您人工确认。</span>
+          >
         </div>
       </el-form>
     </el-card>
@@ -252,6 +269,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { MagicStick, List, Document } from '@element-plus/icons-vue'
 import TaskProgress from '@/components/prototype/TaskProgress.vue'
+import InputNotice from './InputNotice.vue'
+import { screenInput } from './screening'
 import { HttpError } from '@/api/http'
 import { getModelSettings, modelRoles, type ModelSettings } from '@/api/modules/model-settings'
 import {
@@ -313,6 +332,15 @@ const defaults = (): GenerationRequest => ({
   context: '',
 })
 const form = reactive<GenerationRequest>(defaults())
+const review = computed(() => screenInput(form.knowledge_point, form.context))
+
+function maskNumbers() {
+  const { maskedTopic, maskedContext } = review.value
+  form.knowledge_point = maskedTopic
+  form.context = maskedContext
+  ElMessage.success('已在本机隐藏检测到的号码，请核对后再提交。')
+}
+
 const missingModelRoles = computed(() => {
   const roles = modelSettings.value?.roles
   if (!roles) return []
@@ -480,7 +508,7 @@ async function handleGenerate() {
   submitting.value = true
   try {
     const valid = await formRef.value?.validate().catch(() => false)
-    if (!valid) return
+    if (!valid || review.value.blocked) return
     const task = await startGeneration(
       {
         ...form,
@@ -646,12 +674,35 @@ function handleReset() {
   margin-top: 9px;
   line-height: 1.7;
 }
+.privacy,
+.review-summary {
+  color: var(--color-text-regular);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.privacy {
+  padding: 10px 14px;
+  background: #f5f8ff;
+  border-radius: 8px;
+  margin-bottom: 18px;
+}
+.review-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.blocked {
+  color: #9e2331;
+}
+.caution {
+  color: #844700;
+}
 .form-footer {
   display: flex;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-  padding-top: 24px;
+  padding-top: 12px;
 }
 .form-footer :deep(.el-button + .el-button) {
   margin-left: 0;
@@ -659,11 +710,6 @@ function handleReset() {
 .generate-button {
   padding-left: 28px;
   padding-right: 28px;
-}
-.footer-note {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  margin-left: auto;
 }
 .empty-progress {
   display: flex;
@@ -718,10 +764,6 @@ function handleReset() {
   .field-hint {
     width: 100%;
     margin: 9px 0 0;
-  }
-  .footer-note {
-    width: 100%;
-    margin: 0;
   }
 }
 </style>

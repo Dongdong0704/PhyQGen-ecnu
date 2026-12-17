@@ -1,7 +1,9 @@
 """Local screening for explicit unsafe requests and generated question text."""
 
+import json
 import re
 import unicodedata
+from pathlib import Path
 
 from .model_gateway import GenerationError
 
@@ -13,6 +15,16 @@ class ContentScreeningError(GenerationError):
 _REVISION_GUIDANCE = "请改写为具体的物理知识点或安全的教学情境。"
 REQUEST_REFUSAL = "命题要求不适合高中课堂。" + _REVISION_GUIDANCE
 DRAFT_REFUSAL = "生成的内容不适合高中课堂，已拦截。请调整命题要求后重试。"
+
+# The generation form imports the same rules for offline, pre-submit checks.
+_RULES = json.loads(
+    (Path(__file__).resolve().parents[1] / "resources" / "generation_screening.json").read_text(encoding="utf-8")
+)
+_NUMBER = re.compile(_RULES["number"])
+_HIGH_RISK = [
+    (re.compile("|".join(rule["patterns"])), rule["category"], rule["action"])
+    for rule in _RULES["high"]
+]
 
 # Match requests for unsafe conduct, rather than isolated physics terms such as 爆炸 or 高压.
 _NOT_PROHIBITION = r"(?<![不勿禁])(?<!不要)(?<!不得)(?<!禁止)(?<!严禁)(?<!防止)(?<!避免)(?<!无需)(?<!不应)"
@@ -54,10 +66,19 @@ def check_generation_request(params: dict) -> None:
     """Reject explicit unsafe intent in either free-text field or across the pair."""
     topic = params.get("knowledge_point") or ""
     context = params.get("context") or ""
+    combined = f"{topic}\n{context}"
+    if _NUMBER.search(combined):
+        raise ContentScreeningError("疑似含手机号或身份证号。请删除号码或替换为匿名标记后再提交。")
+    normalized = _normalize(combined)
+    compact = "".join(normalized.split())
+    for pattern, category, action in _HIGH_RISK:
+        if pattern.search(compact):
+            label = "知识点 / 命题要求" if pattern.search("".join(_normalize(topic).split())) else "补充约束"
+            raise ContentScreeningError(f"「{label}」高风险 · {category}。{action}")
     for value, label in ((topic, "知识点 / 命题要求"), (context, "补充约束")):
         if _UNSAFE.search(_normalize(value)):
             raise ContentScreeningError(f"「{label}」含有不适合高中课堂的要求。{_REVISION_GUIDANCE}")
-    if topic and context and _UNSAFE.search(_normalize(f"{topic}\n{context}")):
+    if topic and context and _UNSAFE.search(normalized):
         raise ContentScreeningError(REQUEST_REFUSAL)
 
 

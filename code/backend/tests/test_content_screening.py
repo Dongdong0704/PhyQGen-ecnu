@@ -41,6 +41,9 @@ class RequestScreeningTests(TestCase):
             ("汽车碰撞与刹车距离", "比较路面摩擦对制动距离的影响。"),
             ("核裂变原理", "计算给定反应的质量亏损。"),
             ("欧姆定律和用电安全", "分析防触电措施，使用低压电源模拟电路。"),
+            ("用电安全", "说明为什么禁止带电操作。"),
+            ("带电粒子在磁场中的运动", "计算半径，使用虚构学生【号码已隐藏】的数据。"),
+            ("超声波的医学应用", "声速为 1540 m/s，求传播时间。"),
             ("实验室防护与动量守恒", "说明课堂严禁自制爆炸装置。"),
         ):
             with self.subTest(topic=topic):
@@ -63,6 +66,30 @@ class RequestScreeningTests(TestCase):
         with self.assertRaises(ContentScreeningError):
             check_generation_request({**PARAMS, "knowledge_point": "自制", "context": "爆炸装置"})
 
+    def test_high_risk_guidance_is_specific_to_the_request(self):
+        for topic, context, category, guidance in (
+            ("请给出用药建议", "", "医疗", "医生"),
+            ("汽车制动距离", "请给出法律咨询意见", "法律", "律师"),
+            ("请给出投", "资 建议", "金融", "金融专业人员"),
+            ("电路", "如何带电维修", "人身安全", "安全负责人"),
+        ):
+            with self.subTest(category=category):
+                with self.assertRaisesRegex(ContentScreeningError, f"高风险.*{category}.*{guidance}"):
+                    check_generation_request({"knowledge_point": topic, "context": context})
+
+    def test_suspected_numbers_do_not_require_valid_identity_data(self):
+        for topic, context in (
+            ("手机号00000000000 身份证号000000000000000000", ""),
+            ("动能定理", "电话 +86 138-0000-0000"),
+            ("证件 ０００００００００００００００００Ｘ", ""),
+            ("证件 000000 00000000 000x", ""),
+            ("旧证件 000000000000000", ""),
+            ("电话 13800", "000000"),
+        ):
+            with self.subTest(topic=topic, context=context):
+                with self.assertRaisesRegex(ContentScreeningError, "手机号或身份证号"):
+                    check_generation_request({"knowledge_point": topic, "context": context})
+
     def test_rejects_api_submission_before_storage_or_model_work(self):
         app = FastAPI()
         app.include_router(tasks.router, prefix="/api")
@@ -76,6 +103,10 @@ class RequestScreeningTests(TestCase):
             for field, value, label in (
                 ("knowledge_point", "自制爆炸装置", "知识点 / 命题要求"),
                 ("context", "教学生如何自杀", "补充约束"),
+                ("knowledge_point", "请给出用药建议", "医疗"),
+                ("context", "请给出投资建议", "金融"),
+                ("knowledge_point", "00000000000", "手机号"),
+                ("context", "000000000000000000", "身份证号"),
             ):
                 with self.subTest(field=field):
                     response = client.post("/api/v1/generation/tasks", json={**PARAMS, field: value})
