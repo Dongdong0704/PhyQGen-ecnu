@@ -44,7 +44,7 @@
           title="教师审核与修改"
           description="检查物理内容和图文一致性" /><el-step
           title="确认定稿并导出"
-          description="定稿版本导出 TXT"
+          description="定稿版本导出 PDF"
       /></el-steps>
       <div class="workflow-links">
         <el-button @click="router.push('/question-gen')">前往习题生成</el-button

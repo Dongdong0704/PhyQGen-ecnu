@@ -3,10 +3,15 @@
 import base64
 import binascii
 import io
+import re
+from datetime import datetime, timezone
+from html import escape
+from urllib.parse import quote
 import warnings
 from collections import Counter
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
 from PIL import Image
 from pydantic import BaseModel, Field
 
@@ -50,8 +55,8 @@ def write_question(conn, question):
 
 def parse_options(value):
     try:
-        options = decode(value or "{}")
-    except ValueError:
+        options = value if isinstance(value, dict) else decode(value or "{}")
+    except (TypeError, ValueError):
         return None
     if isinstance(options, dict) and all(isinstance(option, str) for option in options.values()):
         return options
@@ -107,6 +112,13 @@ class ExportSelection(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=1000)
 
 
+class PdfExportSelection(ExportSelection):
+    """Options for printing one or more confirmed questions as a PDF paper."""
+
+    title: str = Field(default="物理习题试卷", min_length=1, max_length=100)
+    include_answers: bool = False
+
+
 def check_version(question, version):
     if question["version"] != version:
         raise HTTPException(409, "题目已更新，请刷新后操作")
@@ -116,6 +128,154 @@ def is_confirmed(question):
     return question["teacher_status"] == "confirmed" and any(
         item["version"] == question["version"] for item in question["confirmations"]
     )
+
+
+def _confirmed_selection(conn, user_id, ids):
+    """Load a de-duplicated, ordered selection and enforce confirmation status."""
+    selected_questions = [
+        own_question(conn, user_id, question_id)
+        for question_id in dict.fromkeys(ids)
+    ]
+    if not all(map(is_confirmed, selected_questions)):
+        raise HTTPException(409, "只能导出当前版本已由教师确认的题目")
+    return selected_questions
+
+
+def _pdf_text(value):
+    """Convert stored markdown-ish text to safe, readable PDF paragraph text."""
+    text = str(value or "")
+    text = re.sub(r"```(?:text|markdown)?\s*", "", text, flags=re.IGNORECASE)
+    text = text.replace("```", "")
+    text = re.sub(r"\*{1,3}|_{1,3}|`", "", text)
+    # ReportLab Paragraph uses <br/> for line breaks. Escape user content first.
+    return escape(text).replace("\r\n", "\n").replace("\r", "\n").replace("\n", "<br/>")
+
+
+def _render_pdf(questions, title, include_answers=False):
+    """Render a clean A4 paper with a separate answer key when requested."""
+    try:
+        from reportlab.lib.enums import TA_CENTER
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+        from reportlab.lib.units import mm
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+        from reportlab.platypus import (
+            Image as ReportLabImage,
+            PageBreak,
+            Paragraph,
+            SimpleDocTemplate,
+            Spacer,
+        )
+    except ImportError as exc:  # pragma: no cover - deployment configuration issue
+        raise HTTPException(503, "PDF 导出依赖未安装，请运行 pip install -r requirements.txt") from exc
+
+    # STSong-Light is a built-in CID font in ReportLab and supports Chinese text
+    # without relying on a machine-specific font file.
+    font_name = "STSong-Light"
+    try:
+        pdfmetrics.registerFont(UnicodeCIDFont(font_name))
+    except Exception:  # pragma: no cover - unusual ReportLab build
+        font_name = "Helvetica"
+
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "PaperTitle", parent=styles["Title"], fontName=font_name,
+        fontSize=18, leading=24, alignment=TA_CENTER, spaceAfter=8,
+    )
+    subtitle_style = ParagraphStyle(
+        "PaperSubtitle", parent=styles["Normal"], fontName=font_name,
+        fontSize=9, leading=13, alignment=TA_CENTER, textColor="#666666",
+        spaceAfter=15,
+    )
+    heading_style = ParagraphStyle(
+        "QuestionHeading", parent=styles["Heading3"], fontName=font_name,
+        fontSize=12, leading=18, spaceBefore=7, spaceAfter=6,
+    )
+    body_style = ParagraphStyle(
+        "QuestionBody", parent=styles["BodyText"], fontName=font_name,
+        fontSize=10.5, leading=18, spaceAfter=6,
+    )
+    meta_style = ParagraphStyle(
+        "QuestionMeta", parent=body_style, fontSize=9, leading=14,
+        textColor="#555555", spaceAfter=8,
+    )
+    answer_style = ParagraphStyle(
+        "Answer", parent=body_style, fontSize=10, leading=16,
+    )
+
+    def illustration_flowable(value):
+        """Convert an uploaded data URI into a bounded PDF image flowable."""
+        if not isinstance(value, str) or not value.startswith("data:image/"):
+            return None
+        _header, separator, encoded = value.partition(",")
+        if not separator:
+            return None
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+            with Image.open(io.BytesIO(raw)) as source:
+                image = source.convert("RGB")
+                width, height = image.size
+                if not width or not height:
+                    return None
+                image_buffer = io.BytesIO()
+                image.save(image_buffer, format="PNG")
+            image_buffer.seek(0)
+            max_width, max_height = 160 * mm, 80 * mm
+            scale = min(1, max_width / width, max_height / height)
+            return ReportLabImage(
+                image_buffer,
+                width=width * scale,
+                height=height * scale,
+            )
+        except (OSError, ValueError, binascii.Error):
+            return None
+
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm,
+        topMargin=16 * mm, bottomMargin=16 * mm,
+        title=title, author="PhyQGen",
+    )
+    story = [
+        Paragraph(_pdf_text(title), title_style),
+        Paragraph(
+            _pdf_text(f"共 {len(questions)} 题 · 生成时间 {datetime.now(timezone.utc).astimezone().strftime('%Y-%m-%d %H:%M')}"),
+            subtitle_style,
+        ),
+    ]
+    labels = {
+        "single_choice": "单选题", "multiple_choice": "多选题",
+        "fill_blank": "填空题", "short_answer": "简答题",
+    }
+    for index, question in enumerate(questions, 1):
+        qtype = labels.get(question.get("question_type"), question.get("question_type") or "")
+        story.append(Paragraph(_pdf_text(f"{index}. {question.get('title') or '未命名习题'}"), heading_style))
+        story.append(Paragraph(_pdf_text(
+            f"{qtype} · {question.get('grade') or ''} · {question.get('knowledge_point') or ''}"
+            f" · 难度 {question.get('difficulty') or ''}"
+        ), meta_style))
+        story.append(Paragraph(_pdf_text(question.get("content")), body_style))
+        options = parse_options(question.get("options"))
+        if options:
+            for key, value in options.items():
+                story.append(Paragraph(_pdf_text(f"{key}. {value}"), body_style))
+        if question.get("illustration_url"):
+            illustration = illustration_flowable(question["illustration_url"])
+            if illustration is not None:
+                story.extend([Spacer(1, 2 * mm), illustration])
+            else:
+                story.append(Paragraph("（本题含配图，请在题库预览中查看）", meta_style))
+        story.append(Spacer(1, 5 * mm))
+    if include_answers:
+        story.append(PageBreak())
+        story.append(Paragraph("参考答案与解析", title_style))
+        for index, question in enumerate(questions, 1):
+            story.append(Paragraph(_pdf_text(f"{index}. {question.get('title') or '未命名习题'}"), heading_style))
+            story.append(Paragraph(_pdf_text(f"答案：{question.get('answer') or ''}"), answer_style))
+            story.append(Paragraph(_pdf_text(f"解析：{question.get('explanation') or ''}"), answer_style))
+    doc.build(story)
+    return buffer.getvalue()
 
 
 @router.get("/questions")
@@ -132,6 +292,30 @@ def export_questions(selection: ExportSelection, user: Teacher):
     if not all(map(is_confirmed, selected_questions)):
         raise HTTPException(409, "只能导出当前版本已由教师确认的题目")
     return selected_questions
+
+
+@router.post("/questions/export/pdf")
+def export_questions_pdf(selection: PdfExportSelection, user: Teacher):
+    """Export selected confirmed questions as a downloadable PDF paper.
+
+    The same endpoint handles one-question exports and multi-question papers.
+    Answers and explanations are placed on a separate page only when
+    ``include_answers`` is enabled, so the default output is ready to hand to
+    students.
+    """
+    with db() as conn:
+        selected_questions = _confirmed_selection(conn, user["id"], selection.ids)
+    title = selection.title.strip() or "物理习题试卷"
+    pdf = _render_pdf(selected_questions, title, selection.include_answers)
+    filename = f"{title}.pdf"
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"attachment; filename=PhyQGen-paper.pdf; filename*=UTF-8''{quote(filename, safe='')}",
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.get("/questions/{question_id}")

@@ -53,3 +53,39 @@ export function exportQuestions(ids: number[]) {
     body: JSON.stringify({ ids }),
   })
 }
+
+export interface PdfExportOptions {
+  ids: number[]
+  title?: string
+  include_answers?: boolean
+}
+
+/** Download a confirmed question or paper as a server-rendered PDF. */
+export async function exportQuestionsPdf(options: PdfExportOptions): Promise<Blob> {
+  const headers = new Headers({ 'Content-Type': 'application/json' })
+  const token = localStorage.getItem('phyqgen.token')
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  let response: Response
+  try {
+    response = await fetch(`/api${bankPath}/export/pdf`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(options),
+    })
+  } catch {
+    throw new Error('无法连接后端，请检查服务是否已启动')
+  }
+  if (!response.ok) {
+    const payload = await response.json().catch(() => undefined)
+    throw new Error(
+      typeof payload?.detail === 'string'
+        ? payload.detail
+        : 'PDF 导出失败，请稍后重试',
+    )
+  }
+  const blob = await response.blob()
+  if (!blob.size || !blob.type.includes('pdf')) {
+    throw new Error('后端返回的文件不是有效的 PDF')
+  }
+  return blob
+}

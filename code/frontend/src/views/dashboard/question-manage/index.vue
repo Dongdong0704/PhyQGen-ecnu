@@ -120,7 +120,15 @@
             :disabled="selectedIds.length === 0"
             :loading="exporting"
             @click="exportSelected"
-            >批量导出 TXT</el-button
+            >批量导出 PDF</el-button
+          ><el-button
+            type="primary"
+            plain
+            :icon="Document"
+            :disabled="selectedIds.length === 0"
+            :loading="composing"
+            @click="openPaperDialog"
+            >一键组卷</el-button
           >
         </div>
         <el-select v-model="sort" style="width: 170px" aria-label="题库排序"
@@ -231,7 +239,7 @@
                 :icon="Download"
                 :disabled="item.teacher_status !== 'confirmed' || exporting"
                 @click="exportOne(item.id)"
-                >导出</el-button
+                >导出 PDF</el-button
               ><el-button
                 size="small"
                 type="danger"
@@ -385,7 +393,7 @@
             :icon="Download"
             :disabled="exporting"
             @click="exportOne(currentQuestion.id)"
-            >导出定稿 TXT</el-button
+            >导出定稿 PDF</el-button
           ><el-button
             v-else
             type="success"
@@ -491,6 +499,42 @@
         ></template
       ></el-dialog
     >
+    <el-dialog
+      v-model="paperVisible"
+      title="一键组卷并导出 PDF"
+      width="min(640px, 94vw)"
+      :close-on-click-modal="false"
+    >
+      <el-form label-position="top">
+        <el-form-item label="试卷标题">
+          <el-input
+            v-model="paperTitle"
+            maxlength="100"
+            show-word-limit
+            placeholder="例如：八年级物理力学单元练习"
+          />
+        </el-form-item>
+        <el-form-item>
+          <el-checkbox v-model="includeAnswers">在 PDF 末尾附上答案与解析</el-checkbox>
+        </el-form-item>
+      </el-form>
+      <div class="paper-summary">
+        <strong>本次组卷共 {{ selectedIds.length }} 题</strong>
+        <span>题目顺序按当前题库排序保留</span>
+      </div>
+      <ul class="paper-question-list">
+        <li v-for="question in selectedPaperQuestions" :key="question.id">
+          <el-tag size="small">{{ typeLabel(question.question_type) }}</el-tag>
+          <span>{{ question.title || '未命名草稿' }}</span>
+        </li>
+      </ul>
+      <template #footer>
+        <el-button @click="paperVisible = false">取消</el-button>
+        <el-button type="primary" :loading="composing" @click="composePaper">
+          生成并下载 PDF
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -503,12 +547,13 @@ import {
   View,
   Edit,
   Download,
+  Document,
   Delete,
   Plus,
 } from '@element-plus/icons-vue'
 import {
   confirmQuestion,
-  exportQuestions,
+  exportQuestionsPdf,
   getQuestion,
   listQuestions,
   rateQuestion,
@@ -517,7 +562,7 @@ import {
 } from '@/api/modules/questions'
 import type { PrototypeQuestion } from '@/prototype/types'
 import { parseMarkdown } from '@/utils/markdown'
-import { downloadConfirmedQuestions } from '@/utils/question-export'
+import { downloadBlob } from '@/utils/download'
 import QuestionPreview from './QuestionPreview.vue'
 
 const router = useRouter()
@@ -534,6 +579,10 @@ const sort = ref('newest')
 const currentPage = ref(1)
 const pageSize = ref(5)
 const selectedIds = ref<number[]>([])
+const paperVisible = ref(false)
+const paperTitle = ref('')
+const includeAnswers = ref(true)
+const composing = ref(false)
 const typeLabels: Record<string, string> = {
   single_choice: '单选题',
   multiple_choice: '多选题',
@@ -609,6 +658,20 @@ const pageQuestions = computed(() =>
     (currentPage.value - 1) * pageSize.value,
     currentPage.value * pageSize.value,
   ),
+)
+const selectedPaperQuestions = computed(() => {
+  const selected = new Set(selectedIds.value)
+  const visible = filteredQuestions.value.filter((question) =>
+    selected.has(question.id),
+  )
+  const visibleIds = new Set(visible.map((question) => question.id))
+  const hidden = ownQuestions.value.filter(
+    (question) => selected.has(question.id) && !visibleIds.has(question.id),
+  )
+  return [...visible, ...hidden]
+})
+const selectedPaperIds = computed(() =>
+  selectedPaperQuestions.value.map((question) => question.id),
 )
 const allPageSelected = computed(
   () =>
@@ -915,12 +978,20 @@ async function deleteCurrent(question: PrototypeQuestion) {
   }
 }
 const exporting = ref(false)
+function pdfFilename(prefix: string) {
+  return `${prefix}-${new Date().toISOString().slice(0, 10)}.pdf`
+}
 async function exportOne(id: number) {
   if (exporting.value) return
   exporting.value = true
   try {
-    downloadConfirmedQuestions(await exportQuestions([id]))
-    ElMessage.success('已导出定稿 TXT')
+    const blob = await exportQuestionsPdf({
+      ids: [id],
+      title: 'PhyQGen 习题',
+      include_answers: true,
+    })
+    downloadBlob(blob, pdfFilename('PhyQGen-习题'))
+    ElMessage.success('已导出定稿 PDF')
   } catch (error) {
     reportError(error)
   } finally {
@@ -938,13 +1009,50 @@ async function exportSelected() {
   }
   exporting.value = true
   try {
-    const questions = await exportQuestions(selectedIds.value)
-    downloadConfirmedQuestions(questions)
-    ElMessage.success(`已导出 ${questions.length} 道定稿`)
+    const blob = await exportQuestionsPdf({
+      ids: selectedPaperIds.value,
+      title: 'PhyQGen 习题集',
+      include_answers: true,
+    })
+    downloadBlob(blob, pdfFilename('PhyQGen-习题集'))
+    ElMessage.success(`已导出 ${selectedIds.value.length} 道定稿`)
   } catch (error) {
     reportError(error)
   } finally {
     exporting.value = false
+  }
+}
+function openPaperDialog() {
+  if (!selectedIds.value.length) {
+    ElMessage.info('请先选择要组卷的习题')
+    return
+  }
+  const selected = selectedPaperQuestions.value
+  if (selected.some((question) => question.teacher_status !== 'confirmed')) {
+    ElMessage.warning('选中题目含待教师人工审核的草稿，请先逐题确认定稿')
+    return
+  }
+  paperTitle.value = `物理习题卷-${new Date().toLocaleDateString('zh-CN')}`
+  includeAnswers.value = true
+  paperVisible.value = true
+}
+async function composePaper() {
+  if (composing.value || !selectedIds.value.length) return
+  const title = paperTitle.value.trim() || 'PhyQGen 物理习题卷'
+  composing.value = true
+  try {
+    const blob = await exportQuestionsPdf({
+      ids: selectedPaperIds.value,
+      title,
+      include_answers: includeAnswers.value,
+    })
+    downloadBlob(blob, `${title.replace(/[\\/:*?"<>|]/g, '_')}.pdf`)
+    paperVisible.value = false
+    ElMessage.success(`组卷完成，已生成 ${selectedIds.value.length} 道题的 PDF`)
+  } catch (error) {
+    reportError(error)
+  } finally {
+    composing.value = false
   }
 }
 const ratingVisible = ref(false)
@@ -1057,6 +1165,32 @@ async function saveRating() {
 .rating-section {
   font-size: 13px;
   color: #7b87a6;
+}
+.paper-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f5f8ff;
+  color: #526078;
+  font-size: 13px;
+}
+.paper-summary strong {
+  color: #2d5baf;
+}
+.paper-question-list {
+  max-height: 220px;
+  margin: 14px 0 0;
+  padding: 0 4px 0 24px;
+  overflow-y: auto;
+  color: #45536d;
+  line-height: 2.2;
+}
+.paper-question-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .export-hint {
   margin-top: 12px;
